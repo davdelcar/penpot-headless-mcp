@@ -58,8 +58,8 @@ test('auto-height stretch rows smaller than their content are reported in the lo
 
 test('internal browser address is rewritten to the public one', () => {
   const result = augmentResult('execute_code', { content: [{ type: 'text', text: '{"href":"http://localhost:9001/#/workspace?file-id=x"}' }] },
-    { origin: 'http://localhost:9001', publicUri: 'http://figma.local' });
-  assert.equal(result.content[0].text, '{"href":"http://figma.local/#/workspace?file-id=x"}');
+    { origin: 'http://localhost:9001', publicUri: 'http://penpot.example.com' });
+  assert.equal(result.content[0].text, '{"href":"http://penpot.example.com/#/workspace?file-id=x"}');
 });
 
 test('known Penpot errors get a hint and the overview gets the gateway notes', () => {
@@ -70,6 +70,6 @@ test('known Penpot errors get a hint and the overview gets the gateway notes', (
 });
 
 test('workspace links use the public origin', () => {
-  assert.equal(workspaceLink('http://figma.local/', { fileId: 'f', teamId: 't' }), 'http://figma.local/#/workspace?team-id=t&file-id=f');
-  assert.equal(workspaceLink('http://figma.local', null), null);
+  assert.equal(workspaceLink('http://penpot.example.com/', { fileId: 'f', teamId: 't' }), 'http://penpot.example.com/#/workspace?team-id=t&file-id=f');
+  assert.equal(workspaceLink('http://penpot.example.com', null), null);
 });
