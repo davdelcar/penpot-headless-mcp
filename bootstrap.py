@@ -20,7 +20,9 @@ def required(name):
 
 token = required('PENPOT_MCP_TOKEN')                     # Personal MCP key from Penpot → Integrations
 origin = required('PENPOT_PUBLIC_URI').rstrip('/')        # Same value as Penpot's PENPOT_PUBLIC_URI
-compose_file = str(Path(required('PENPOT_COMPOSE_FILE')).resolve())
+# Optional: when set, the gateway starts and stops Penpot on demand. When unset,
+# Penpot and the upstream MCP are expected to be always running.
+compose_file = os.environ.get('PENPOT_COMPOSE_FILE', '').strip()
 backend = os.environ.get('PENPOT_BACKEND_CONTAINER', 'penpot-penpot-backend-1')
 port = int(os.environ.get('PENPOT_HEADLESS_PORT', '4405'))
 code = r'''
@@ -61,7 +63,7 @@ previous = json.loads((secrets / 'config.json').read_text()) if (secrets / 'conf
 config = {'origin': origin, 'upstreamMcpUrl': 'http://127.0.0.1:4406/mcp?userToken=' + token,
           'browserWebSocketUrl': 'ws://127.0.0.1:4407', 'profileId': session['profileId'],
           'bootstrapSessionId': session['sessionId'], 'port': port,
-          'composeFiles': [compose_file],
+          **({'composeFiles': [str(Path(compose_file).resolve())]} if compose_file else {'manageContainers': False}),
           'statePath': str(secrets / 'browser-state.json')}
 if previous.get('document') and previous.get('profileId') == session['profileId']:
     config['document'] = previous['document']

@@ -11,12 +11,14 @@ export function composeFiles(config) {
 }
 
 export async function startContainers(config) {
+  if (config.manageContainers === false) return; // Penpot is kept running elsewhere.
   for (const file of composeFiles(config)) {
     await execFile('docker', ['compose', '-f', file, 'up', '-d'], { timeout: 120000 });
   }
 }
 
 export async function stopContainers(config) {
+  if (config.manageContainers === false) return;
   for (const file of composeFiles(config).reverse()) {
     await execFile('docker', ['compose', '-f', file, 'stop', '--timeout', '30'], { timeout: 120000 });
   }
