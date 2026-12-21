@@ -17,6 +17,7 @@ Comparado con el MCP oficial de Penpot 2.20.0:
 | **Las escrituras nunca se repiten.** Las operaciones se ejecutan de una en una. Una escritura nunca se reintenta, ni siquiera si se cae la conexión con el servidor oficial. Solo se reintenta la consulta de solo lectura que comprueba que el editor está listo. Si un error llega después de cambios parciales, primero se espera a que se guarden. | Sin cola entre clientes; el reintento depende de cada cliente. |
 | **Recuperación automática.** Mientras dura el plazo de 24 h, un watchdog comprueba la conexión cada 20 s. Si se cae Chromium o el contenedor MCP, vuelve a abrir el mismo documento. | No aplica. |
 | **Sesión sin contraseña.** `bootstrap.py` crea una sesión de navegador propia a partir de tu clave MCP personal: comprueba la clave, su perfil y su caducidad en la base de datos. No toca tu contraseña ni guarda la clave maestra del servidor. | No aplica. |
+| **Renderizador estable en el navegador headless.** Con el renderizador WASM de Penpot 2.20, `text.resize()` deja `waitForLayoutUpdate` sin terminar en Chromium headless y la herramienta acaba por timeout. El gateway usa el renderizador SVG solo en su navegador; la preferencia guardada en el perfil no cambia. | Se cuelga hasta el timeout. |
 | **Herramientas de control.** `headless_start`, `headless_stop`, `headless_status`, `headless_open_file` (UUID de archivo y, opcionalmente, de página) y `headless_restart`. | — |
 | **Aislado de producción.** Lanza un MCP oficial aparte, en modo `--multi-user` y sin REPL. Su URL solo se inyecta en el contexto del navegador headless, así que los usuarios normales siguen usando el MCP de siempre. Todos los puertos escuchan en `127.0.0.1`. | — |
 
@@ -53,7 +54,7 @@ python3 bootstrap.py
 
 Variables opcionales: `PENPOT_BACKEND_CONTAINER` (por defecto `penpot-penpot-backend-1`) y `PENPOT_HEADLESS_PORT` (por defecto `4405`).
 
-**Penpot por HTTP (sin TLS):** el plugin MCP oficial necesita un contexto seguro (usa `crypto.randomUUID`), y el navegador solo lo da con HTTPS o con `localhost`. Si tu Penpot se sirve por `http://` en la red local, usa para el gateway la dirección local del frontend, por ejemplo `PENPOT_PUBLIC_URI=http://localhost:9001`, y deja vacío `PENPOT_PUBLIC_URI` en el contenedor del frontend para que la app use la dirección con la que se abre.
+**Penpot por HTTP (sin TLS):** el plugin MCP oficial necesita un contexto seguro (usa `crypto.randomUUID`), y el navegador solo lo da con HTTPS o con `localhost`. Si tu Penpot se sirve por `http://` en la red local, ejecuta `bootstrap.py` con `PENPOT_BROWSER_URI` apuntando al frontend local, por ejemplo `PENPOT_BROWSER_URI=http://localhost:9001`, y deja vacío `PENPOT_PUBLIC_URI` en el contenedor del frontend para que la app use la dirección con la que se abre. El gateway sirve desde esa dirección local los recursos que el backend devuelve con la dirección pública (imágenes, exportaciones).
 
 **Penpot siempre encendido:** si no defines `PENPOT_COMPOSE_FILE`, el gateway no toca Docker. Penpot y el MCP oficial de `docker-compose.yaml` (puertos `4406`/`4407`) deben estar en marcha por su cuenta; el plazo de 24 h solo cierra Chromium, que se vuelve a abrir en la siguiente llamada. El servicio no necesita acceso a Docker, salvo `bootstrap.py`, que hace `docker exec` una vez.
 

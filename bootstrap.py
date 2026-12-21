@@ -19,7 +19,10 @@ def required(name):
     return value
 
 token = required('PENPOT_MCP_TOKEN')                     # Personal MCP key from Penpot → Integrations
-origin = required('PENPOT_PUBLIC_URI').rstrip('/')        # Same value as Penpot's PENPOT_PUBLIC_URI
+public_uri = required('PENPOT_PUBLIC_URI').rstrip('/')    # Same value as Penpot's PENPOT_PUBLIC_URI
+# Address the headless browser uses. For a plain-HTTP install use the local
+# frontend (e.g. http://localhost:9001): the MCP plugin needs a secure context.
+origin = os.environ.get('PENPOT_BROWSER_URI', '').strip().rstrip('/') or public_uri
 # Optional: when set, the gateway starts and stops Penpot on demand. When unset,
 # Penpot and the upstream MCP are expected to be always running.
 compose_file = os.environ.get('PENPOT_COMPOSE_FILE', '').strip()
@@ -60,7 +63,7 @@ state = {'cookies': [{'name': 'auth-token', 'value': session['cookie'],
     'httpOnly': True, 'secure': origin.startswith('https:'), 'sameSite': 'Lax'}], 'origins': []}
 (secrets / 'browser-state.json').write_text(json.dumps(state))
 previous = json.loads((secrets / 'config.json').read_text()) if (secrets / 'config.json').exists() else {}
-config = {'origin': origin, 'upstreamMcpUrl': 'http://127.0.0.1:4406/mcp?userToken=' + token,
+config = {'origin': origin, 'publicUri': public_uri, 'upstreamMcpUrl': 'http://127.0.0.1:4406/mcp?userToken=' + token,
           'browserWebSocketUrl': 'ws://127.0.0.1:4407', 'profileId': session['profileId'],
           'bootstrapSessionId': session['sessionId'], 'port': port,
           **({'composeFiles': [str(Path(compose_file).resolve())]} if compose_file else {'manageContainers': False}),

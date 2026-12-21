@@ -101,6 +101,29 @@ export class HeadlessSession {
         const body = await response.text();
         await route.fulfill({ response, body: body + '\nwindow.penpotMcpServerURI = ' + JSON.stringify(this.config.browserWebSocketUrl) + ';\n' });
       });
+      // Penpot 2.20's WASM renderer never settles waitForLayoutUpdate after
+      // text.resize() in headless Chromium. Use the SVG renderer in this
+      // browser only; the stored profile preference is left untouched.
+      await this.context.route(url => url.pathname.endsWith('/get-profile'), async route => {
+        const response = await route.fetch();
+        const body = await response.text();
+        await route.fulfill({ response, body: body.replace('"~:renderer","~:wasm"', '"~:renderer","~:svg"') });
+      });
+      // When the browser reaches Penpot through a different address than its
+      // public URI (e.g. http://localhost:9001 for a plain-HTTP install), the
+      // backend still returns public URLs for assets and exports. Serve those
+      // from the browser's own origin, with this session's cookies.
+      const publicOrigin = this.config.publicUri && new URL(this.config.publicUri).origin;
+      if (publicOrigin && publicOrigin !== new URL(this.config.origin).origin) {
+        await this.context.route(url => url.origin === publicOrigin, async route => {
+          const target = new URL(route.request().url());
+          const local = new URL(target.pathname + target.search, this.config.origin);
+          const response = await route.fetch({ url: local.toString() });
+          await route.fulfill({ response, headers: { ...response.headers(),
+            'access-control-allow-origin': new URL(this.config.origin).origin,
+            'access-control-allow-credentials': 'true' } });
+        });
+      }
       this.page = await this.context.newPage();
       this.page.on('request', req => {
         if (new URL(req.url()).pathname.endsWith('/update-file')) this.saveRequests.add(req);
