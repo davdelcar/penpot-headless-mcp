@@ -1,0 +1,4 @@
+node_modules/
+secrets/
+output/
+__pycache__/
