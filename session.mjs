@@ -86,15 +86,9 @@ export class HeadlessSession {
     if (this.browser?.isConnected() && this.page?.isClosed()) await this.browser.close();
     if (!this.browser?.isConnected()) {
       this.saveRequests.clear();
-      const args = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader'];
-      // The MCP plugin needs a secure context (crypto.randomUUID). On a plain
-      // HTTP LAN install, mark only Penpot's own origin as secure.
-      const origin = new URL(this.config.origin);
-      if (origin.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) {
-        args.push(`--unsafely-treat-insecure-origin-as-secure=${origin.origin}`);
-      }
       this.browser = await chromium.launch({ headless: true,
-        handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false, args,
+        handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false,
+        args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-swiftshader'],
       });
       this.browser.on('disconnected', () => { this.ready = false; });
       this.context = await this.browser.newContext({ storageState: this.config.statePath,
