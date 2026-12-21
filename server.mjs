@@ -15,6 +15,7 @@ const config = JSON.parse(await readFile(configPath, 'utf8'));
 const token = new URL(config.upstreamMcpUrl).searchParams.get('userToken');
 let worker = new HeadlessSession(config, configPath);
 const cachedTools = JSON.parse(await readFile(new URL('./tools-cache.json', import.meta.url), 'utf8'));
+const activityScript = await readFile(new URL('./activity.js', import.meta.url), 'utf8');
 const lifecycle = new OnDemandLifecycle({
   async start() {
     console.log('Starting Penpot on demand (24 hour lease)');
@@ -44,7 +45,7 @@ const servers = new Map();
 const tools = [
   { name: 'headless_start', description: 'Starts Penpot containers and Chromium headless on demand for a maximum of 24 hours.', inputSchema: { type: 'object', properties: {} } },
   { name: 'headless_stop', description: 'Saves pending edits and stops Chromium and all Penpot containers. The MCP gateway remains available.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'headless_status', description: 'Returns headless browser health and the active document.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'headless_status', description: 'Returns headless browser health, the active document (with its team) and `link`, the public address to give people for it.', inputSchema: { type: 'object', properties: {} } },
   { name: 'headless_open_file', description: 'Saves pending edits and opens a Penpot file in the headless editor. All subsequent operations target this file. Selection and plugin storage reset on navigation.',
     inputSchema: { type: 'object', properties: { fileId: { type: 'string', format: 'uuid' }, pageId: { type: 'string', format: 'uuid' } }, required: ['fileId'] } },
   { name: 'headless_restart', description: 'Saves edits and restarts Chromium headless, reopening the same document.', inputSchema: { type: 'object', properties: {} } },
@@ -93,6 +94,15 @@ function authorized(req, url) {
 
 const service = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  // Token-free endpoints for the activity indicator shown to people (activity.js).
+  if (url.pathname === '/activity') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify(worker.publicActivity()));
+  }
+  if (url.pathname === '/activity.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'max-age=300' });
+    return res.end(activityScript);
+  }
   if (url.pathname === '/health') {
     res.writeHead(worker.status().ready ? 200 : 503, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(worker.status()));

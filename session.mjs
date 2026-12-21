@@ -2,6 +2,7 @@ import { chromium, request } from 'playwright';
 import { writeFile, rename } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { wrapExecuteCode, augmentResult, workspaceLink } from './assist.mjs';
 
 export class SerialQueue {
   tail = Promise.resolve();
@@ -38,6 +39,8 @@ export class HeadlessSession {
   stopping = false;
   saveRequests = new Set();
   saveFailed = false;
+  // What the agent is doing right now, for the activity indicator.
+  activity = { busy: false, tool: null, startedAt: null, endedAt: null };
 
   constructor(config, configPath) {
     this.config = config;
@@ -79,7 +82,7 @@ export class HeadlessSession {
       const file = await this.rpc('create-file', {
         name: 'Headless MCP — Prueba', projectId: profile.defaultProjectId,
       });
-      this.config.document = { fileId: file.id, projectId: file.projectId, teamId: profile.defaultTeamId, name: file.name };
+      this.config.document = { fileId: file.id, projectId: file.projectId, teamId: profile.defaultTeamId, teamName: await this.teamName(profile.defaultTeamId), name: file.name };
       await this.persistConfig();
     }
     await this.connectClient();
@@ -247,23 +250,38 @@ export class HeadlessSession {
     throw new Error('Timed out waiting for Penpot to save; operation will not be retried');
   }
 
+  // Runs fn while the activity indicator shows `tool` on the active document.
+  async track(tool, fn) {
+    this.activity = { busy: true, tool, startedAt: new Date().toISOString(), endedAt: null };
+    try { return await fn(); }
+    finally { this.activity = { ...this.activity, busy: false, endedAt: new Date().toISOString() }; }
+  }
+
   async call(name, args) {
-    return this.queue.run(async () => {
+    return this.queue.run(() => this.track(name, async () => {
       await this.ensure();
+      if (name === 'execute_code' && typeof args?.code === 'string' && this.config.atomicExecute !== false) {
+        args = { ...args, code: wrapExecuteCode(args.code) };
+      }
       const result = normalizeToolResult(await this.client.callTool({ name, arguments: args }, undefined, { timeout: 150000 }));
       // An error may follow partial edits. Preserve those before returning it.
       await this.waitSaved();
-      return result;
-    });
+      return augmentResult(name, result, { origin: this.config.origin, publicUri: this.config.publicUri });
+    }));
+  }
+
+  async teamName(teamId) {
+    try { return (await this.rpc('get-teams')).find(t => t.id === teamId)?.name ?? null; } catch { return null; }
   }
 
   async openFile(fileId, pageId) {
-    return this.queue.run(async () => {
+    return this.queue.run(() => this.track('headless_open_file', async () => {
       await this.ensure();
       await this.waitSaved();
       const file = await this.rpc('get-file', { id: fileId });
       const previous = this.config.document;
-      this.config.document = { fileId, projectId: file.projectId, teamId: file.teamId, name: file.name, ...(pageId ? { pageId } : {}) };
+      this.config.document = { fileId, projectId: file.projectId, teamId: file.teamId, teamName: await this.teamName(file.teamId),
+        name: file.name, ...(pageId ? { pageId } : {}) };
       try {
         await this.loadDocument();
         await this.persistConfig();
@@ -273,24 +291,32 @@ export class HeadlessSession {
         throw error;
       }
       return this.status();
-    });
+    }));
   }
 
   async restart() {
-    return this.queue.run(async () => {
+    return this.queue.run(() => this.track('headless_restart', async () => {
       if (this.browser?.isConnected() && this.ready) await this.waitSaved();
       await this.browser?.close();
       this.browser = this.context = this.page = null;
       this.saveRequests.clear();
       await this.start();
       return this.status();
-    });
+    }));
   }
 
   status() {
     return { ready: this.ready && !!this.browser?.isConnected(), headless: true,
       document: this.config.document, saving: this.saveRequests.size > 0,
-      editorLoaded: !!this.page && !this.page.isClosed() };
+      editorLoaded: !!this.page && !this.page.isClosed(),
+      // Link for people: the public address, never the browser's internal one.
+      link: workspaceLink(this.config.publicUri ?? this.config.origin, this.config.document) };
+  }
+
+  // Public, token-free view for the activity indicator: no ids beyond the file's.
+  publicActivity() {
+    const doc = this.config.document ?? {};
+    return { ...this.activity, file: doc.fileId ? { id: doc.fileId, name: doc.name ?? null } : null };
   }
 
   async close() {

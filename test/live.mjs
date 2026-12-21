@@ -70,12 +70,19 @@ try {
   assert.ok(!(await call('headless_open_file', { fileId: file.id })).isError);
   const failure = await call('execute_code', { code: "const r=penpot.createRectangle();r.name='Partial operation persisted once';throw new Error('Intentional verification failure');" });
   assert.ok(failure.isError, 'plugin failure must reach the client');
+  assert.match(failure.content[0].text, /removed 1 shape/, 'failed code reports the rollback');
   assert.ok(!(await call('headless_restart')).isError);
   const partial = await execute("return {count:penpotUtils.findShapes(s=>s.name==='Partial operation persisted once').length};");
-  assert.equal(partial.count, 1, 'failed mutation was saved and never replayed');
+  assert.equal(partial.count, 0, 'shapes created by failed code are rolled back and never replayed');
+  const status = JSON.parse((await call('headless_status')).content[0].text);
+  const publicOrigin = new URL(config.publicUri ?? config.origin).origin;
+  assert.ok(status.link?.startsWith(publicOrigin + '/#/workspace?'), 'status links to the public address');
+  const activity = await (await fetch(base + '/activity')).json();
+  assert.equal(activity.busy, false); assert.equal(activity.file?.id, file.id);
+  assert.match(await (await fetch(base + '/activity.js')).text(), /Un agente está editando este archivo/);
   const report = { verifiedAt: new Date().toISOString(), fileId: file.id, pageId: (await execute('return {pageId:penpot.currentPage.id};')).pageId,
     revision: (await rpc('get-file', { id: file.id })).revn, tools,
-    checks: ['authentication', 'real MCP edit', 'PNG export', 'backend save', 'browser restart and reopen', 'invalid target rejection', 'document switch', 'partial failure saved without replay'] };
+    checks: ['authentication', 'real MCP edit', 'PNG export', 'backend save', 'browser restart and reopen', 'invalid target rejection', 'document switch', 'failed code rolled back without replay', 'public link', 'activity endpoint'] };
   await writeFile(new URL('../output/verification.json', import.meta.url), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally { await client.close(); await api.dispose(); }

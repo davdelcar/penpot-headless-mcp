@@ -35,7 +35,7 @@ async function verify() {
     } }, undefined, { timeout: 180000 }));
     assert.equal(result.fileId, expected.fileId);
     assert.equal(result.rectangle, 1);
-    assert.equal(result.partial, 1);
+    assert.equal(result.partial, 0);
   } finally { await client.close(); }
 }
 

@@ -18,6 +18,11 @@ Comparado con el MCP oficial de Penpot 2.20.0:
 | **Recuperación automática.** Mientras dura el plazo de 24 h, un watchdog comprueba la conexión cada 20 s. Si se cae Chromium o el contenedor MCP, vuelve a abrir el mismo documento. | No aplica. |
 | **Sesión sin contraseña.** `bootstrap.py` crea una sesión de navegador propia a partir de tu clave MCP personal: comprueba la clave, su perfil y su caducidad en la base de datos. No toca tu contraseña ni guarda la clave maestra del servidor. | No aplica. |
 | **Renderizador estable en el navegador headless.** Con el renderizador WASM de Penpot 2.20, `text.resize()` deja `waitForLayoutUpdate` sin terminar en Chromium headless y la herramienta acaba por timeout. El gateway usa el renderizador SVG solo en su navegador; la preferencia guardada en el perfil no cambia. | Se cuelga hasta el timeout. |
+| **`execute_code` atómico para formas nuevas.** Si el código falla a medias, el gateway borra las formas de primer nivel que ese código había creado y lo indica en el error. Los cambios a formas que ya existían se conservan. Se desactiva con `"atomicExecute": false` en la configuración. | Las formas creadas antes del error se quedan en el archivo. |
+| **Aviso del fallo de layout de 2.20.** En Penpot 2.20, un board con flex, `alignItems: "stretch"` y alto automático ignora el alto de los hijos con alto automático y se queda en 0 (o en el alto del hijo fijo). Tras cada `execute_code` el gateway busca boards así y devuelve un aviso con la solución: `alignItems: "start"` o tamaños fijos. | El board se colapsa sin avisar. |
+| **Notas y pistas para el agente.** `high_level_overview` añade notas sobre limitaciones reales de 2.20 que la documentación del MCP no recoge: los grosores de borde por lado (`strokeWidthTop`…) fallan con `object is not extensible`, los boards recortan su contenido y conviene crear en el equipo del documento activo. Ese error de bordes además lleva una pista con la alternativa. | La documentación anuncia bordes por lado que no funcionan. |
+| **Enlaces públicos.** `headless_status` incluye el equipo del documento y un enlace para abrirlo en el navegador con la URL pública (`publicUri`), no con `localhost`. Las URLs locales que devuelven las herramientas también se reescriben a la pública. | `penpot.location` devuelve la URL interna del navegador del plugin. |
+| **Indicador de agente trabajando.** `GET /activity` (sin clave) dice si el agente está trabajando, con qué herramienta y en qué archivo. `GET /activity.js` es un script que, inyectado en Penpot, muestra un marco violeta animado y un aviso «Un agente está editando este archivo» a quien tenga abierto ese archivo, «Un agente está trabajando en «…»» si es otro, y «Cambios del agente guardados» al terminar. Respeta `prefers-reduced-motion`. | No existe. |
 | **Herramientas de control.** `headless_start`, `headless_stop`, `headless_status`, `headless_open_file` (UUID de archivo y, opcionalmente, de página) y `headless_restart`. | — |
 | **Aislado de producción.** Lanza un MCP oficial aparte, en modo `--multi-user` y sin REPL. Su URL solo se inyecta en el contexto del navegador headless, así que los usuarios normales siguen usando el MCP de siempre. Todos los puertos escuchan en `127.0.0.1`. | — |
 
@@ -82,12 +87,30 @@ node ctl.mjs open UUID_ARCHIVO [UUID_PAGINA]
 node ctl.mjs execute script.js
 ```
 
+### Indicador en el navegador
+
+Para que las personas que usan Penpot vean cuándo trabaja el agente, sirve `/activity` y `/activity.js` desde el mismo dominio que Penpot e inyecta el script en su `index.html`. Con nginx:
+
+```nginx
+location = /headless-activity    { proxy_pass http://127.0.0.1:4405/activity; }
+location = /headless-activity.js { proxy_pass http://127.0.0.1:4405/activity.js; }
+location ~ ^/(index\.html)?$ {
+    proxy_pass http://127.0.0.1:9001;
+    proxy_set_header Accept-Encoding "";
+    sub_filter '</head>' '<script defer src="/headless-activity.js"></script></head>';
+    sub_filter_once on;
+}
+```
+
+El script consulta `headless-activity` junto a su propia URL; se puede cambiar con `data-endpoint`. `/activity` solo expone si hay trabajo en curso, la herramienta y el nombre e id del archivo.
+
 ## Pruebas
 
 ```sh
 npm test            # cola, ciclo bajo demanda, normalización de errores
 npm run test:live   # contra un Penpot real: edición, exportación PNG, guardado,
-                    # reinicio, cambio de documento y fallo parcial sin repetición
+                    # reinicio, cambio de documento, deshacer un fallo parcial,
+                    # enlace público y /activity
 node test/recovery.mjs  # reinicio de systemd, caída de Chromium y del MCP oficial
 ```
 
